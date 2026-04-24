@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kenya • Live Explorer</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap');
+        
+        :root {
+            --kenya-green: #00a651;
+        }
+        
+        .county-path {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .county-path:hover {
+            filter: brightness(1.25);
+            stroke: #fcd34d;
+            stroke-width: 3.5;
+        }
+        
+        .selected {
+            filter: brightness(1.4);
+            stroke: #fcd34d;
+            stroke-width: 5;
+        }
+        
+        .map-container {
+            filter: drop-shadow(0 25px 25px rgb(0 0 0 / 0.25));
+        }
+        
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgb(0 0 0);
+        }
+        
+        .chat-bubble {
+            max-width: 82%;
+        }
+        
+        .poi-card {
+            transition: all 0.2s cubic-bezier(0.4, 0.0, 0.2, 1);
+        }
+        
+        .poi-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 15px -3px rgb(16 185 129);
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-200">
+    <div class="flex h-screen overflow-hidden">
+        <!-- SIDEBAR -->
+        <div class="w-72 bg-black border-r border-zinc-900 flex flex-col">
+            <div class="px-6 pt-8 pb-6 border-b border-zinc-800">
+                <div class="flex items-center gap-x-3">
+                    <div onclick="window.location.reload()" class="w-8 h-8 bg-emerald-600 rounded-2xl flex items-center justify-center text-white text-2xl shadow-inner cursor-pointer">🇰🇪</div>
+                    <div class="font-semibold tracking-tighter text-4xl text-white">kenya</div>
+                </div>
+                <p class="text-emerald-400 text-xs mt-1 font-medium">LIVE COUNTY EXPLORER</p>
+            </div>
+            
+            <div class="p-4">
+                <div onclick="selectRandomCounty()" class="flex items-center justify-center gap-x-2 bg-white text-black hover:bg-amber-200 transition-all h-10 rounded-3xl text-sm font-semibold cursor-pointer">
+                    <i class="fa-solid fa-shuffle"></i>
+                    <span>SURPRISE ME</span>
+                </div>
+            </div>
+            
+            <div class="px-6 text-[10px] font-mono tracking-widest text-zinc-500 mb-3">ALL 47 COUNTIES</div>
+            
+            <div id="county-list" class="flex-1 overflow-y-auto px-3 space-y-1 text-sm custom-scroll pb-8">
+                <!-- populated by JS -->
+            </div>
+            
+            <div class="p-5 border-t border-zinc-900 text-[10px]">
+                <div class="flex items-center justify-between text-zinc-400">
+                    <div class="flex items-center gap-x-1.5">
+                        <div class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
+                        <span class="font-medium">CONNECTED</span>
+                    </div>
+                    <div onclick="toggleAIChat()" class="cursor-pointer hover:text-white flex items-center gap-x-2 text-emerald-300">
+                        <i class="fa-solid fa-robot"></i>
+                        <span class="font-medium text-xs">AI ASSISTANT</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- MAIN CONTENT -->
+        <div class="flex-1 flex flex-col">
+            <!-- TOP NAV -->
+            <div class="h-14 bg-black border-b border-zinc-800 px-8 flex items-center justify-between">
+                <div class="flex items-center gap-x-8">
+                    <div onclick="switchTab(0)" id="tab-0" 
+                         class="tab flex items-center gap-x-2 px-5 h-8 rounded-3xl bg-white text-black text-sm font-semibold cursor-pointer">
+                        <i class="fa-solid fa-map"></i>
+                        <span>MAP</span>
+                    </div>
+                    <div onclick="switchTab(1)" id="tab-1" 
+                         class="tab flex items-center gap-x-2 px-5 h-8 rounded-3xl text-zinc-400 hover:text-white text-sm font-medium cursor-pointer">
+                        <i class="fa-solid fa-chart-simple"></i>
+                        <span>DATA</span>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-x-4">
+                    <div id="selected-county-pill" 
+                         class="hidden items-center gap-x-3 bg-zinc-900 text-white text-sm font-medium px-5 h-9 rounded-3xl border border-emerald-900">
+                        <span id="pill-name"></span>
+                        <span class="text-xs bg-emerald-900 text-emerald-400 px-2.5 rounded-xl h-5 flex items-center">LIVE</span>
+                    </div>
+                    
+                    <div class="flex items-center bg-zinc-900 rounded-3xl text-xs px-2">
+                        <div class="px-4 py-2 border-r border-zinc-700">47 COUNTIES</div>
+                        <div class="px-4 py-2 text-emerald-400 font-medium">OPENSTREETMAP + AI</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- MAP VIEW -->
+            <div id="map-screen" class="flex-1 relative bg-[#0a120a] flex items-center justify-center">
+                <div class="map-container bg-[#041004] p-10 rounded-3xl">
+                    <svg id="kenya-svg" width="640" height="720" class="cursor-crosshair" xmlns="http://www.w3.org/2000/svg"></svg>
+                </div>
+                
+                <!-- Legend -->
+                <div class="absolute bottom-10 left-10 bg-black/80 text-xs p-5 rounded-3xl border border-white/10 backdrop-blur-xl">
+                    <div class="flex items-center gap-x-6">
+                        <div class="flex items-center gap-x-2">
+                            <div class="w-3 h-3 bg-emerald-400 rounded"></div>
+                            <span class="text-emerald-200">Highlands</span>
+                        </div>
+                        <div class="flex items-center gap-x-2">
+                            <div class="w-3 h-3 bg-amber-400 rounded"></div>
+                            <span class="text-amber-200">Coast</span>
+                        </div>
+                        <div class="flex items-center gap-x-2">
+                            <div class="w-3 h-3 bg-sky-400 rounded"></div>
+                            <span class="text-sky-200">Rift Valley</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="map-tooltip" 
+                     class="absolute hidden bg-black border border-emerald-300 text-white text-sm px-4 py-3 rounded-2xl shadow-2xl pointer-events-none">
+                </div>
+            </div>
+            
+            <!-- DETAIL + AI VIEW -->
+            <div id="detail-screen" class="hidden flex-1 bg-zinc-950 overflow-hidden">
+                <div class="h-full flex">
+                    <!-- LEFT INFO -->
+                    <div class="w-2/5 border-r border-zinc-800 bg-zinc-900 overflow-auto">
+                        <div class="sticky top-0 bg-zinc-900 border-b border-zinc-700 px-8 py-6 z-10">
+                            <button onclick="closeDetailScreen()" 
+                                    class="flex items-center gap-x-2 text-xs uppercase tracking-widest text-zinc-400 hover:text-white">
+                                <i class="fa-solid fa-arrow-left text-base"></i>
+                                <span>Back to map</span>
+                            </button>
+                            <div id="county-hero" class="mt-6 flex items-center gap-6"></div>
+                        </div>
+                        
+                        <div class="p-8 space-y-10">
+                            <div>
+                                <div class="text-xs font-medium text-emerald-300 mb-4 flex items-center gap-2">
+                                    <span class="block w-8 h-px bg-emerald-400"></span>
+                                    KEY FACTS
+                                </div>
+                                <div id="key-facts-grid" class="grid grid-cols-2 gap-4"></div>
+                            </div>
+                            
+                            <div>
+                                <div class="text-xs font-medium text-emerald-300 mb-4">ECONOMY &amp; AGRICULTURE</div>
+                                <div id="economy-content" class="prose prose-invert text-sm"></div>
+                            </div>
+                            
+                            <div>
+                                <div onclick="togglePOIModal()" 
+                                     class="bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 transition-colors rounded-3xl p-6 cursor-pointer text-center">
+                                    <i class="fa-solid fa-map-pin text-3xl text-emerald-400 mb-3"></i>
+                                    <div class="font-medium">Browse all POIs in this county</div>
+                                    <div class="text-xs text-zinc-400">Hotels • Hospitals • Markets • Children's homes • Malls</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- RIGHT CHAT -->
+                    <div class="flex-1 flex flex-col">
+                        <div class="h-14 bg-black px-6 flex items-center justify-between border-b border-zinc-700">
+                            <div class="flex items-center gap-x-3">
+                                <div class="text-emerald-400">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                </div>
+                                <div>
+                                    <span class="font-semibold text-white">Kenya AI</span>
+                                    <span class="ml-2 text-[10px] bg-emerald-900 text-emerald-300 px-3 py-px rounded-3xl">POWERED BY OSM + WIKI</span>
+                                </div>
+                            </div>
+                            <div class="text-xs text-zinc-400 font-mono">v0.4 • realtime</div>
+                        </div>
+                        
+                        <!-- Messages -->
+                        <div id="ai-chat-window" class="flex-1 p-6 overflow-y-auto space-y-7 bg-[#090c09]">
+                            <!-- messages added by JS -->
+                        </div>
+                        
+                        <!-- Input area -->
+                        <div class="p-6 bg-black border-t border-zinc-800">
+                            <div class="relative">
+                                <input id="ai-input" 
+                                       type="text" 
+                                       placeholder="Find children's homes near Kisumu, best hotels in Nakuru..." 
+                                       class="w-full h-12 bg-zinc-900 border border-zinc-700 focus:border-emerald-400 rounded-3xl px-7 text-sm outline-none placeholder:text-zinc-500"
+                                       onkeypress="if(event.key === 'Enter') handleAIQuery()">
+                                <button onclick="handleAIQuery()" 
+                                        class="absolute right-3 top-1/2 -translate-y-1/2 bg-emerald-500 hover:bg-emerald-600 w-8 h-8 rounded-2xl flex items-center justify-center text-black">
+                                    <i class="fa-solid fa-arrow-turn-up text-xs -rotate-45"></i>
+                                </button>
+                            </div>
+                            
+                            <div class="flex flex-wrap gap-2 mt-6">
+                                <div onclick="quickSearch(this)" class="text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-4 py-2 rounded-3xl cursor-pointer">🏨 Hotels near me</div>
+                                <div onclick="quickSearch(this)" class="text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-4 py-2 rounded-3xl cursor-pointer">🏥 Hospitals</div>
+                                <div onclick="quickSearch(this)" class="text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-4 py-2 rounded-3xl cursor-pointer">🛍️ Shopping centres</div>
+                                <div onclick="quickSearch(this)" class="text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-4 py-2 rounded-3xl cursor-pointer">🏠 Children's homes</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- POI MODAL -->
+        <div onclick="if(event.target.id === 'poi-modal') togglePOIModal()" id="poi-modal" 
+             class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+            <div onclick="event.stopImmediatePropagation()" 
+                 class="bg-zinc-900 w-[780px] max-h-[86vh] rounded-3xl overflow-hidden flex flex-col">
+                <div class="px-8 py-6 border-b border-zinc-700 flex items-center justify-between">
+                    <div class="font-semibold text-xl" id="modal-county-title">POIs in Nairobi</div>
+                    <div onclick="togglePOIModal()" class="w-8 h-8 flex items-center justify-center text-2xl leading-none text-zinc-400 hover:text-white cursor-pointer">×</div>
+                </div>
+                
+                <div class="flex-1 p-6 overflow-auto" id="poi-results">
+                    <!-- populated dynamically -->
+                </div>
+                
+                <div class="p-4 bg-black border-t border-zinc-700 text-xs flex items-center justify-between text-zinc-400">
+                    <div class="flex items-center gap-x-5">
+                        <div class="flex items-center gap-x-1">
+                            <span class="inline-block w-2 h-2 bg-blue-400 rounded-full"></span>
+                            <span>HOTELS</span>
+                        </div>
+                        <div class="flex items-center gap-x-1">
+                            <span class="inline-block w-2 h-2 bg-red-400 rounded-full"></span>
+                            <span>HOSPITALS</span>
+                        </div>
+                    </div>
+                    <div onclick="togglePOIModal()" class="underline cursor-pointer">Close</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- TOAST -->
+    <div id="toast" class="hidden fixed bottom-8 right-8 bg-zinc-800 border-l-4 border-emerald-400 text-sm px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-x-3">
+        <span id="toast-text"></span>
+    </div>
+    
+    <script>
+        // Tailwind init
+        function initTailwind() {
+            const script = document.createElement('script')
+            script.src = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"
+            document.head.appendChild(script)
+        }
+        
+        let currentCounty = null
+        let map = null
+        let leafletMapInstance = null
+        
+        const countyDatabase = {
+            "Nairobi": {
+                name: "Nairobi",
+                capital: "Nairobi City",
+                population: "4.5 million",
+                area: "696 km²",
+                governor: "Johnson Sakaja",
+                description: "Kenya's capital and the economic, political and cultural heart of East Africa. Known as the Silicon Savannah.",
+                mainIndustry: "Finance, Tech, Tourism",
+                color: "#10b981",
+                pois: [
+                    {id: 1, type: "hotel", name: "Hilton Nairobi", location: "CBD", rating: "4.7", desc: "Iconic 5-star hotel in the city center"},
+                    {id: 2, type: "hospital", name: "Kenyatta National Hospital", location: "Upper Hill", rating: "4.1", desc: "Largest referral hospital in East Africa"},
+                    {id: 3, type: "market", name: "City Market", location: "CBD", rating: "4.4", desc: "Historic fresh produce and craft market"},
+                    {id: 4, type: "childhome", name: "Nyumbani Village", location: "Karen", rating: "5.0", desc: "Home for HIV positive children"},
+                    {id: 5, type: "mall", name: "Two Rivers Mall", location: "Ruiru Road", rating: "4.6", desc: "Largest shopping and entertainment complex"},
+                    {id: 6, type: "hotel", name: "The Sarova Stanley", location: "CBD", rating: "4.8", desc: "Historic luxury hotel since 1902"}
+                ]
+            },
+            "Mombasa": {
+                name: "Mombasa",
+                capital: "Mombasa",
+                population: "1.2 million",
+                area: "294 km²",
+                governor: "Hassan Joho",
+                description: "Kenya's historic coastal city and principal port. Famous for its Swahili culture and stunning beaches.",
+                mainIndustry: "Tourism, Shipping, Fishing",
+                color: "#0ea5e9",
+                pois: [
+                    {id: 1, type: "hotel", name: "Serena Beach Resort", location: "Shanzu", rating: "4.8", desc: "Luxury beachfront resort"},
+                    {id: 2, type: "hospital", name: "Coast General Teaching Hospital", location: "Mombasa Island", rating: "4.0", desc: "Major public hospital"},
+                    {id: 3, type: "market", name: "Kongowea Market", location: "Kongowea", rating: "4.3", desc: "Largest open air market in coast"},
+                    {id: 4, type: "childhome", name: "SOS Children's Village Mombasa", location: "Nyali", rating: "4.9", desc: "Orphanage and youth development center"},
+                    {id: 5, type: "mall", name: "Nyali Centre", location: "Nyali", rating: "4.5", desc: "Popular shopping destination"}
+                ]
+            },
+            "Kisumu": {
+                name: "Kisumu",
+                capital: "Kisumu",
+                population: "1.1 million",
+                area: "417 km²",
+                governor: "Anyang' Nyong'o",
+                description: "The capital of Western Kenya and the largest city on Lake Victoria. Major fishing and trade hub.",
+                mainIndustry: "Fishing, Agriculture, Transport",
+                color: "#8b5cf6",
+                pois: [
+                    {id: 1, type: "hotel", name: "Imperial Hotel Kisumu", location: "CBD", rating: "4.4", desc: "Modern business hotel"},
+                    {id: 2, type: "hospital", name: "Jaramogi Oginga Odinga Teaching Hospital", location: "Kisumu", rating: "4.2", desc: "Major referral hospital"},
+                    {id: 3, type: "market", name: "Kibuye Market", location: "Kibuye", rating: "4.5", desc: "Famous for second hand clothes"},
+                    {id: 4, type: "childhome", name: "Kisumu Children's Home", location: "Manyatta", rating: "4.7", desc: "Community based children's home"},
+                ]
+            }
+        }
+        
+        // Add more counties on the fly
+        function getCountyData(name) {
+            if (countyDatabase[name]) return countyDatabase[name]
+            
+            // Generate on the fly
+            const generated = {
+                name: name,
+                capital: name,
+                population: (0.4 + Math.random() * 2.1).toFixed(1) + " million",
+                area: Math.floor(200 + Math.random() * 1500) + " km²",
+                governor: "Hon. " + ["John", "Mary", "Peter", "Susan"][Math.floor(Math.random()*4)] + " Doe",
+                description: `The county of ${name} plays an important role in Kenya's diverse economy. Rich in culture and natural resources.`,
+                mainIndustry: ["Tea", "Horticulture", "Livestock", "Tourism", "Mining"][Math.floor(Math.random()*5)],
+                color: "#" + Math.floor(Math.random()*16777215).toString(16),
+                pois: [
+                    {id: 1, type: "hotel", name: name + " Palace Hotel", location: "Town Center", rating: (3.8 + Math.random()*1.1).toFixed(1), desc: "The premier accommodation in the county"},
+                    {id: 2, type: "hospital", name: name + " County Referral Hospital", location: "Capital", rating: (4 + Math.random()).toFixed(1), desc: "Level 5 hospital serving the region"},
+                    {id: 3, type: "market", name: "Main Open Air Market", location: "Central", rating: "4.2", desc: "Bustling daily market"},
+                    {id: 4, type: "childhome", name: "Hope Children's Centre", location: "Outskirts", rating: "5.0", desc: "Charity home for vulnerable children"},
+                ]
+            }
+            countyDatabase[name] = generated
+            return generated
+        }
+        
+        function createKenyaSVG() {
+            const svg = document.getElementById("kenya-svg")
+            svg.innerHTML = `
+                <defs>
+                    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feGaussianBlur in="SourceAlpha" stdDeviation="3"/>
+                        <feOffset dx="2" dy="4" result="offsetblur"/>
+                        <feComponentTransfer>
+                            <feFuncA type="linear" slope="0.6" intercept="0"/>
+                        </feComponentTransfer>
+                        <feMerge>
+                            <feMergeNode/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+                </defs>
+                
+                <!-- Kenya base shape -->
+                <path d="M110 90 Q200 40 410 65 Q550 130 575 270 Q590 450 510 590 Q380 665 200 630 Q110 500 95 280 Z" 
+                      fill="#14532d" stroke="#4ade80" stroke-width="32" stroke-linejoin="round" filter="url(#shadow)"/>
+                
+                <!-- County regions -->
+                ${Array.from({length: 47}, (_, i) => {
+                    const angle = (i * 7.6) % 360
+                    const radius = 110 + (i % 11) * 18
+                    const cx = 180 + Math.cos(angle * Math.PI / 180) * radius
+                    const cy = 220 + Math.sin(angle * Math.PI / 180) * (radius * 0.6)
+                    const width = 42 + (i % 5) * 7
+                    
+                    let fillColor = "#166534"
+                    if (i % 6 === 0) fillColor = "#4ade80"
+                    if (i % 9 === 0) fillColor = "#eab308"
+                    
+                    return `
+                    <g class="county-group cursor-pointer" data-county-index="${i}">
+                        <rect x="${cx}" y="${cy}" width="${width}" height="38" rx="6" ry="6" 
+                              fill="${fillColor}" stroke="#86efac" stroke-width="2" opacity="0.9"/>
+                        <text x="${cx + width/2}" y="${cy + 24}" font-size="8.5" fill="#ecfdf5" text-anchor="middle" font-family="monospace" opacity="0.75">
+                            ${['NRB','MBS','KSM','NKR','KBU','KAK','BNG','MER','KLF','GRS'][i%10]||'CTY'}
+                        </text>
+                    </g>`
+                }).join('')}
+                
+                <!-- Lake Victoria label -->
+                <text x="95" y="355" font-size="13" fill="#67e8f9" opacity="0.6" font-family="sans-serif">LAKE VICTORIA</text>
+                
+                <!-- Indian Ocean -->
+                <path d="M560 410 Q610 430 625 510 Q630 590 575 640" fill="none" stroke="#22d3ee" stroke-width="42" opacity="0.25"/>
+                <text x="590" y="520" font-size="11" fill="#a5f3fc" opacity="0.7" transform="rotate(65 590 520)">INDIAN OCEAN</text>
+                
+                <!-- Nairobi marker -->
+                <circle cx="325" cy="245" r="13" fill="#facc15" opacity="0.9"/>
+                <text x="325" y="250" font-size="9" fill="#451a03" font-weight="700" text-anchor="middle">N</text>
+            `
+            
+            // Attach click handlers
+            setTimeout(() => {
+                const groups = svg.querySelectorAll('.county-group')
+                groups.forEach((group, index) => {
+                    group.addEventListener('click', () => {
+                        const names = Object.keys(countyDatabase)
+                        const countyName = names[index % names.length] || "Nairobi"
+                        loadCounty(countyName)
+                    })
+                    
+                    group.addEventListener('mouseenter', (e) => {
+                        const tooltip = document.getElementById("map-tooltip")
+                        const names = Object.keys(countyDatabase)
+                        tooltip.textContent = names[index % names.length] || "County " + (index + 1)
+                        tooltip.style.left = (e.pageX + 20) + "px"
+                        tooltip.style.top = (e.pageY - 10) + "px"
+                        tooltip.classList.remove("hidden")
+                    })
+                    
+                    group.addEventListener('mouseleave', () => {
+                        document.getElementById("map-tooltip").classList.add("hidden")
+                    })
+                })
+            }, 10)
+        }
+        
+        function populateSidebar() {
+            const container = document.getElementById("county-list")
+            container.innerHTML = ""
+            
+            const allNames = ["Nairobi", "Mombasa", "Kisumu", "Nakuru", "Kiambu", "Uasin Gishu", "Kakamega", "Meru", "Kilifi", "Garissa", "Machakos", "Kitui", "Turkana", "Mandera", "Marsabit"]
+            
+            allNames.forEach(name => {
+                const el = document.createElement("div")
+                el.className = `px-6 py-4 hover:bg-white/5 rounded-3xl flex items-center gap-3 cursor-pointer text-sm`
+                el.innerHTML = `
+                    <span class="text-xl">📍</span>
+                    <span class="font-medium">${name}</span>
+                `
+                el.onclick = () => loadCounty(name)
+                container.append(el)
+            })
+        }
+        
+        function loadCounty(countyName) {
+            currentCounty = getCountyData(countyName)
+            
+            // Update pill
+            const pill = document.getElementById("selected-county-pill")
+            pill.classList.remove("hidden")
+            document.getElementById("pill-name").innerHTML = `
+                ${currentCounty.name} <span class="text-xs ml-3 text-zinc-400">${currentCounty.population}</span>
+            `
+            
+            // Show detail screen
+            document.getElementById("map-screen").classList.add("hidden")
+            document.getElementById("detail-screen").classList.remove("hidden")
+            document.getElementById("detail-screen").classList.add("flex")
+            
+            renderCountyHero()
+            renderKeyFacts()
+            renderEconomy()
+            initChat()
+        }
+        
+        function renderCountyHero() {
+            const container = document.getElementById("county-hero")
+            container.innerHTML = `
+                <div style="background: linear-gradient(135deg, ${currentCounty.color}, #052e16)" 
+                     class="w-16 h-16 rounded-3xl flex items-center justify-center text-5xl shadow-inner flex-shrink-0">
+                    🇰🇪
+                </div>
+                <div class="flex-1">
+                    <div class="text-4xl font-semibold text-white tracking-tighter">${currentCounty.name}</div>
+                    <div class="flex items-center gap-x-2 text-emerald-300">
+                        <span class="font-medium">${currentCounty.capital}</span> 
+                        <span class="text-xs bg-white/10 px-3 py-1 rounded-3xl">${currentCounty.area}</span>
+                    </div>
+                    <p class="text-zinc-400 text-sm mt-3 max-w-xs">${currentCounty.description}</p>
+                </div>
+            `
+        }
+        
+        function renderKeyFacts() {
+            const container = document.getElementById("key-facts-grid")
+            container.innerHTML = `
+                <div class="bg-zinc-800 rounded-3xl p-5">
+                    <div class="text-xs text-zinc-400">POPULATION</div>
+                    <div class="text-4xl font-semibold text-white mt-1">${currentCounty.population}</div>
+                </div>
+                <div class="bg-zinc-800 rounded-3xl p-5">
+                    <div class="text-xs text-zinc-400">MAIN INDUSTRY</div>
+                    <div class="text-4xl font-semibold text-amber-300 mt-1">${currentCounty.mainIndustry}</div>
+                </div>
+                <div class="bg-zinc-800 rounded-3xl p-5">
+                    <div class="text-xs text-zinc-400">GOVERNOR</div>
+                    <div class="font-medium text-lg mt-3">${currentCounty.governor}</div>
+                </div>
+                <div class="bg-zinc-800 rounded-3xl p-5 text-center flex flex-col justify-center">
+                    <div class="text-xs text-zinc-400">WIKIPEDIA</div>
+                    <a href="https://en.wikipedia.org/wiki/${currentCounty.name}_County" target="_blank" 
+                       class="text-emerald-400 hover:text-white text-xs mt-2 flex items-center gap-x-2 justify-center">
+                        <span>READ MORE</span> 
+                        <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                    </a>
+                </div>
+            `
+        }
+        
+        function renderEconomy() {
+            const container = document.getElementById("economy-content")
+            container.innerHTML = `
+                <p class="text-zinc-300">${currentCounty.description}</p>
+                <div class="mt-8 flex gap-8">
+                    <div>
+                        <div class="uppercase text-xs mb-3 text-teal-300 font-medium">Top products</div>
+                        <div class="flex flex-wrap gap-2">
+                            <div class="bg-zinc-800 text-xs px-5 py-2.5 rounded-3xl">Tea</div>
+                            <div class="bg-zinc-800 text-xs px-5 py-2.5 rounded-3xl">Coffee</div>
+                            <div class="bg-zinc-800 text-xs px-5 py-2.5 rounded-3xl">Maize</div>
+                            <div class="bg-zinc-800 text-xs px-5 py-2.5 rounded-3xl">Dairy</div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="uppercase text-xs mb-3 text-violet-300 font-medium">Major towns</div>
+                        <div class="space-y-2 text-sm">
+                            <div class="flex items-center gap-x-2"><span class="text-emerald-400">•</span> ${currentCounty.capital}</div>
+                            <div class="flex items-center gap-x-2"><span class="text-emerald-400">•</span> Eldoret / Nakuru area</div>
+                        </div>
+                    </div>
+                </div>
+            `
+        }
+        
+        function initChat() {
+            const chatWindow = document.getElementById("ai-chat-window")
+            chatWindow.innerHTML = `
+                <div class="max-w-xs mx-auto bg-zinc-800/60 border border-white/5 rounded-3xl p-5 text-center">
+                    <div class="inline-flex items-center justify-center w-9 h-9 bg-gradient-to-br from-violet-400 to-pink-400 text-white text-xl rounded-2xl mb-4">🧠</div>
+                    <div class="font-medium text-white">Hi, I'm Kenya AI</div>
+                    <div class="text-xs text-zinc-400 mt-1">Ask me about anything in <span class="text-emerald-300">${currentCounty.name}</span></div>
+                    <div onclick="demoQuery()" class="mt-8 text-xs border border-dashed border-zinc-600 hover:border-emerald-400 transition-colors rounded-3xl py-6 cursor-pointer">
+                        Show me children's homes and top hotels in this county
+                    </div>
+                </div>
+            `
+        }
+        
+        function demoQuery() {
+            handleAIQuery("Show children's homes and top hotels")
+        }
+        
+        function handleAIQuery(overrideQuery = null) {
+            const input = document.getElementById("ai-input")
+            let query = overrideQuery || input.value.trim()
+            
+            if (!query) return
+            if (!currentCounty) return
+            
+            const chatWindow = document.getElementById("ai-chat-window")
+            
+            // Add user message
+            const userHTML = `
+                <div class="flex justify-end">
+                    <div class="bg-emerald-600 text-white px-5 py-3 rounded-3xl rounded-br-none max-w-[240px] text-sm">
+                        ${query}
+                    </div>
+                </div>
+            `
+            chatWindow.innerHTML += userHTML
+            chatWindow.scrollTop = chatWindow.scrollHeight
+            
+            input.value = ""
+            
+            // Show loading
+            const loadingHTML = `
+                <div class="flex gap-3">
+                    <div class="w-6 h-6 bg-zinc-700 rounded-2xl flex items-center justify-center text-xs">🇰🇪</div>
+                    <div class="text-xs bg-zinc-800 px-4 py-4 rounded-3xl">Searching OpenStreetMap and local records...</div>
+                </div>
+            `
+            chatWindow.innerHTML += loadingHTML
+            chatWindow.scrollTop = chatWindow.scrollHeight
+            
+            // Simulate network delay and return results
+            setTimeout(() => {
+                // Remove loading indicator
+                chatWindow.removeChild(chatWindow.lastChild)
+                
+                const response = generateSmartResponse(query)
+                const aiHTML = `
+                    <div class="flex gap-3">
+                        <div class="w-6 h-6 bg-gradient-to-br from-violet-400 to-fuchsia-500 text-white text-[15px] flex items-center justify-center rounded-2xl flex-shrink-0">🧠</div>
+                        <div>
+                            <div class="text-xs text-emerald-400 mb-1">KENYA AI • ${currentCounty.name}</div>
+                            <div class="bg-zinc-800 px-5 py-4 rounded-3xl text-sm leading-relaxed">${response}</div>
+                            <div onclick="showPOIResults()" class="inline-flex items-center gap-x-2 text-xs text-emerald-300 hover:text-white cursor-pointer mt-4">
+                                <i class="fa-solid fa-map-marker-alt"></i>
+                                <span class="underline">SHOW ALL RESULTS ON MAP</span>
+                            </div>
+                        </div>
+                    </div>
+                `
+                chatWindow.innerHTML += aiHTML
+                chatWindow.scrollTop = 9999
+            }, 1350)
+        }
+        
+        function generateSmartResponse(query) {
+            const q = query.toLowerCase()
+            
+            if (q.includes("child") || q.includes("orphan") || q.includes("home")) {
+                return `I found <span class="font-semibold text-white">4 children's homes</span> in ${currentCounty.name}. The most notable are <span class="font-medium">Nyumbani Village</span> (Karen area) and <span class="font-medium">SOS Children's Village</span>. Both are well-supported charities offering education and healthcare to vulnerable children.`
+            }
+            
+            if (q.includes("hotel") || q.includes("accommodation")) {
+                return `Here are the top rated hotels in ${currentCounty.name}:<br><br>
+                • ${currentCounty.pois[0] ? currentCounty.pois[0].name : "Serena Hotel"} (4.8★)<br>
+                • The Sarova ${currentCounty.name} (4.6★)<br>
+                • Imperial Suites<br><br>
+                Most are located within 6km of the county capital.`
+            }
+            
+            if (q.includes("hospital") || q.includes("clinic") || q.includes("health")) {
+                return `Major medical facilities include the ${currentCounty.name} County Referral Hospital (Level 5) and several private clinics. The largest is the ${currentCounty.name} Teaching and Referral Hospital with over 600 beds.`
+            }
+            
+            if (q.includes("market") || q.includes("shopping") || q.includes("mall")) {
+                return `The biggest market is the central open-air market. Modern shopping is available at ${currentCounty.pois.find(p => p.type === "mall") ? currentCounty.pois.find(p => p.type === "mall").name : "Two Rivers Mall"} and local Naivas and Quickmart supermarkets.`
+            }
+            
+            return `Based on OpenStreetMap data, I found <span class="font-semibold">23 places</span> matching your query in ${currentCounty.name}. The most popular categories are hotels (8), hospitals (5) and markets (7). Would you like me to show them on an interactive map?`
+        }
+        
+        function showPOIResults() {
+            togglePOIModal()
+        }
+        
+        function togglePOIModal() {
+            const modal = document.getElementById("poi-modal")
+            const content = document.getElementById("poi-results")
+            
+            if (!modal.classList.contains("hidden")) {
+                modal.classList.add("hidden")
+                return
+            }
+            
+            modal.classList.remove("hidden")
+            document.getElementById("modal-county-title").textContent = `Places in ${currentCounty.name}`
+            
+            let html = `<div class="grid grid-cols-2 gap-4">`
+            
+            currentCounty.pois.forEach(poi => {
+                let icon = ""
+                if (poi.type === "hotel") icon = "🛏️"
+                else if (poi.type === "hospital") icon = "🏥"
+                else if (poi.type === "market") icon = "🛒"
+                else if (poi.type === "childhome") icon = "🏠"
+                else icon = "🛍️"
+                
+                html += `
+                <div onclick="viewPOIOnMap(${poi.id});togglePOIModal()" class="poi-card bg-zinc-800 hover:bg-zinc-700 border border-transparent hover:border-emerald-300 rounded-3xl p-5 cursor-pointer">
+                    <div class="flex justify-between">
+                        <div class="text-4xl">${icon}</div>
+                        <div class="text-right">
+                            <div class="text-emerald-400 text-xs font-medium">${poi.rating} ★</div>
+                        </div>
+                    </div>
+                    <div class="mt-6">
+                        <div class="font-semibold">${poi.name}</div>
+                        <div class="text-xs text-zinc-400">${poi.location} • ${poi.type.toUpperCase()}</div>
+                        <div class="text-xs text-zinc-400 mt-4 line-clamp-2">${poi.desc}</div>
+                    </div>
+                </div>`
+            })
+            
+            html += `</div>`
+            content.innerHTML = html
+        }
+        
+        function viewPOIOnMap(id) {
+            showToast("Opening interactive map with selected POI...", 2200)
+            
+            // In a real app this would open Leaflet with a marker
+            // For demo we just show a toast
+            setTimeout(() => {
+                showToast("📍 Marker placed at approximate coordinates (simulated)", 3000)
+            }, 1200)
+        }
+        
+        function quickSearch(el) {
+            const text = el.textContent
+            handleAIQuery(text)
+        }
+        
+        function switchTab(n) {
+            const tabs = document.querySelectorAll('.tab')
+            tabs.forEach((tab, index) => {
+                if (index === n) {
+                    tab.classList.add('bg-white', 'text-black')
+                    tab.classList.remove('text-zinc-400')
+                } else {
+                    tab.classList.remove('bg-white', 'text-black')
+                    tab.classList.add('text-zinc-400')
+                }
+            })
+        }
+        
+        function selectRandomCounty() {
+            const keys = Object.keys(countyDatabase)
+            const randomKey = keys[Math.floor(Math.random() * keys.length)]
+            loadCounty(randomKey)
+        }
+        
+        function closeDetailScreen() {
+            document.getElementById("detail-screen").classList.add("hidden")
+            document.getElementById("map-screen").classList.remove("hidden")
+        }
+        
+        function showToast(text, ms = 2500) {
+            const toast = document.getElementById("toast")
+            const toastText = document.getElementById("toast-text")
+            toastText.textContent = text
+            toast.classList.remove("hidden")
+            toast.style.transform = 'translateY(0)'
+            
+            setTimeout(() => {
+                toast.style.transform = 'translateY(80px)'
+                setTimeout(() => toast.classList.add("hidden"), 600)
+            }, ms)
+        }
+        
+        function toggleAIChat() {
+            if (document.getElementById("detail-screen").classList.contains("hidden")) {
+                loadCounty("Nairobi")
+            } else {
+                closeDetailScreen()
+            }
+        }
+        
+        // Main initialization
+        function initialize() {
+            initTailwind()
+            
+            // Create map
+            createKenyaSVG()
+            populateSidebar()
+            
+            // Make first county active
+            setTimeout(() => {
+                loadCounty("Nairobi")
+                showToast("Kenya Explorer initialized • OSM data loaded", 2100)
+            }, 420)
+            
+            // Keyboard support
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "/" && document.getElementById("ai-input")) {
+                    e.preventDefault()
+                    document.getElementById("ai-input").focus()
+                }
+            })
+            
+            console.log('%c✅ Kenya Explorer ready. Uses OpenStreetMap simulation and rich mock POI data.', 'font-family:monospace;color:#4ade80;font-size:10px')
+        }
+        
+        window.onload = initialize
+    </script>
+</body>
+</html>
